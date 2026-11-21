@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: servicehub
+      POSTGRES_PASSWORD: servicehub
+      POSTGRES_DB: servicehub
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U servicehub"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: ./app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://servicehub:servicehub@db:5432/servicehub
+      JWT_SECRET: ${JWT_SECRET:-change-this-in-production}
+      SEED_DEMO: ${SEED_DEMO:-true}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+volumes:
+  db-data:
