@@ -22,11 +22,13 @@ All use the password `password123`:
 | Business | `business@demo.test` (Rivera Plumbing Co.) |
 | Business | `owner2@demo.test` … `owner15@demo.test` |
 
+The demo businesses are spread across the Phoenix metro (Phoenix, Scottsdale, Tempe, Mesa, Chandler, Gilbert, Glendale), with prices set to rough 2026 Phoenix-area ranges from public cost guides. They are sample data only — real businesses set their own prices.
+
 Turn demo data off with `SEED_DEMO=false` (on a fresh database).
 
 ## Features
 
-**Customers:** sign up / log in, browse 12 business types, search by keyword (matches business, type, or service names), filter by city, sort by rating / price / reviews, view a business's services, prices and reviews, request a booking (date, time, address, notes), track and cancel bookings, review completed jobs.
+**Customers:** sign up / log in, browse 13 business types, search by keyword (matches business, type, or service names), filter by city, sort by rating / price / reviews, view a business's services, prices and reviews, request a booking (date, time, address, notes), track and cancel bookings, review completed jobs.
 
 **Businesses:** sign up with a business type, city, rate and description; manage services and prices; accept / decline / complete / cancel booking requests; see stats (requests, upcoming jobs, earnings, rating); edit their profile.
 

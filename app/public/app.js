@@ -52,7 +52,7 @@ const duration = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}
 
 const GRADIENTS = {
   plumbing: ['#dbeafe', '#93c5fd'], electrician: ['#fef3c7', '#fcd34d'], roofing: ['#fee2e2', '#fca5a5'],
-  hvac: ['#e0f2fe', '#7dd3fc'], cleaning: ['#f3e8ff', '#d8b4fe'], landscaping: ['#dcfce7', '#86efac'],
+  hvac: ['#e0f2fe', '#7dd3fc'], pool: ['#cffafe', '#22d3ee'], cleaning: ['#f3e8ff', '#d8b4fe'], landscaping: ['#dcfce7', '#86efac'],
   painting: ['#ffe4e6', '#fda4af'], carpentry: ['#fef3c7', '#d6a96b'], 'pest-control': ['#ecfccb', '#bef264'],
   locksmith: ['#e5e7eb', '#9ca3af'], moving: ['#ffedd5', '#fdba74'], 'appliance-repair': ['#e0e7ff', '#a5b4fc'],
 };
