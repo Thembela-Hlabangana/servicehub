@@ -325,6 +325,7 @@ function openBookingModal(biz, service) {
   const toLocalInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const local = toLocalInput(tomorrow);
   const min = toLocalInput(new Date());
+  const max = toLocalInput(new Date(Date.now() + 365 * 86400000));
   modal(`
     <div class="modal-head">
       <div><h2 style="margin-bottom:2px">${esc(service.name)}</h2>
@@ -332,7 +333,7 @@ function openBookingModal(biz, service) {
       <button class="btn btn-ghost btn-sm" data-close>✕</button>
     </div>
     <form id="bookForm" style="margin-top:18px">
-      <div class="field"><label>Date & time</label><input type="datetime-local" name="scheduled_at" value="${local}" min="${min}" required /></div>
+      <div class="field"><label>Date & time</label><input type="datetime-local" name="scheduled_at" value="${local}" min="${min}" max="${max}" required /></div>
       <div class="field"><label>Service address</label><input name="address" placeholder="Where should they come?" required /></div>
       <div class="field"><label>Notes for the pro (optional)</label><textarea name="notes" placeholder="Describe the job, access instructions…"></textarea></div>
       <button class="btn btn-accent btn-block" type="submit">Request booking · ${money(service.price)}</button>

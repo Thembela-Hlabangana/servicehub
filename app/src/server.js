@@ -361,6 +361,7 @@ app.post('/api/bookings', auth('customer'), h(async (req, res) => {
   if (!service) throw new HttpError(404, 'Service not found');
   if (Number.isNaN(scheduled.getTime())) throw new HttpError(400, 'Choose a date and time');
   if (scheduled.getTime() < Date.now()) throw new HttpError(400, 'Choose a time in the future');
+  if (scheduled.getTime() > Date.now() + 366 * 86400000) throw new HttpError(400, 'Bookings can be made up to a year ahead');
   if (!address) throw new HttpError(400, 'Service address is required');
 
   const result = await query(
