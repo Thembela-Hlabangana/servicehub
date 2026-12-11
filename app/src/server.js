@@ -26,9 +26,25 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(
 
 const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v) => {
+  if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
+// A positive database id, or null (Postgres INTEGER tops out at 2^31-1).
+const intId = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+};
+// Optional non-negative number within limits; throws a 400 on anything else.
+function optNumber(v, label, { max, integer = false } = {}) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max || (integer && !Number.isInteger(n))) {
+    throw new HttpError(400, `${label} must be ${integer ? 'a whole number' : 'a number'} from 0 to ${max.toLocaleString('en-US')}`);
+  }
+  return n;
+}
+const MAX_MONEY = 99999999; // NUMERIC(10,2)
 
 function signToken(user) {
   return jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
@@ -92,13 +108,13 @@ app.post('/api/auth/register', h(async (req, res) => {
     const b = req.body.business || {};
     biz = {
       name: str(b.name, 120),
-      category_id: num(b.category_id),
+      category_id: intId(b.category_id),
       city: str(b.city, 100),
       description: str(b.description, 2000),
       address: str(b.address, 200),
       phone: str(b.phone, 40) || phone,
-      hourly_rate: num(b.hourly_rate),
-      years_experience: num(b.years_experience),
+      hourly_rate: optNumber(b.hourly_rate, 'Hourly rate', { max: MAX_MONEY }),
+      years_experience: optNumber(b.years_experience, 'Years of experience', { max: 100, integer: true }),
     };
     if (!biz.name) throw new HttpError(400, 'Business name is required');
     if (!biz.category_id) throw new HttpError(400, 'Choose a business type');
@@ -132,6 +148,7 @@ app.post('/api/auth/register', h(async (req, res) => {
     res.status(201).json({ token: signToken(user), user: publicUser(user) });
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.code === '23505') throw new HttpError(409, 'An account with that email already exists');
     throw err;
   } finally {
     client.release();
@@ -171,9 +188,11 @@ app.get('/api/cities', h(async (req, res) => {
 }));
 
 app.get('/api/businesses', h(async (req, res) => {
-  const q = str(req.query.q, 100) || null;
+  // Escape LIKE wildcards so a search for "50%" or "a_b" matches those characters literally.
+  const likeSafe = (v) => (v ? v.replace(/[\\%_]/g, '\\$&') : null);
+  const q = likeSafe(str(req.query.q, 100));
   const category = str(req.query.category, 60) || null;
-  const city = str(req.query.city, 100) || null;
+  const city = likeSafe(str(req.query.city, 100));
   const sortMap = {
     rating: 'rating DESC, review_count DESC',
     price: 'min_price ASC NULLS LAST',
@@ -199,7 +218,8 @@ app.get('/api/businesses', h(async (req, res) => {
 }));
 
 app.get('/api/businesses/:id', h(async (req, res) => {
-  const id = num(req.params.id);
+  const id = intId(req.params.id);
+  if (!id) throw new HttpError(404, 'Business not found');
   const { rows } = await query(`${BUSINESS_LIST_SQL} WHERE b.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, 'Business not found');
   const extra = await query('SELECT address, phone FROM businesses WHERE id = $1', [id]);
@@ -248,16 +268,25 @@ app.get('/api/my/business', auth('business'), h(async (req, res) => {
 app.put('/api/my/business', auth('business'), h(async (req, res) => {
   const biz = await businessForOwner(req.user.id);
   const b = req.body;
+  // Fields left out of the request keep their current value; sending '' clears an optional one.
+  const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
   const name = str(b.name, 120) || biz.name;
   const city = str(b.city, 100) || biz.city;
-  const categoryId = num(b.category_id) || biz.category_id;
+  const categoryId = has('category_id') ? intId(b.category_id) : biz.category_id;
   const cat = await query('SELECT 1 FROM categories WHERE id = $1', [categoryId]);
   if (!cat.rows[0]) throw new HttpError(400, 'Unknown business type');
+  const hourlyRate = has('hourly_rate') ? optNumber(b.hourly_rate, 'Hourly rate', { max: MAX_MONEY }) : biz.hourly_rate;
+  const years = has('years_experience')
+    ? optNumber(b.years_experience, 'Years of experience', { max: 100, integer: true })
+    : biz.years_experience;
   await query(
     `UPDATE businesses SET name=$1, category_id=$2, city=$3, description=$4, address=$5, phone=$6,
        hourly_rate=$7, years_experience=$8 WHERE id=$9`,
-    [name, categoryId, city, str(b.description, 2000), str(b.address, 200), str(b.phone, 40),
-     num(b.hourly_rate), num(b.years_experience), biz.id]
+    [name, categoryId, city,
+     has('description') ? str(b.description, 2000) : biz.description,
+     has('address') ? str(b.address, 200) : biz.address,
+     has('phone') ? str(b.phone, 40) : biz.phone,
+     hourlyRate, years, biz.id]
   );
   res.json({ ok: true });
 }));
@@ -265,10 +294,10 @@ app.put('/api/my/business', auth('business'), h(async (req, res) => {
 function readService(body) {
   const name = str(body.name, 120);
   const price = num(body.price);
-  const duration = Math.round(num(body.duration_minutes) || 60);
+  const duration = Math.round(num(body.duration_minutes) ?? 60);
   if (!name) throw new HttpError(400, 'Service name is required');
-  if (price === null || price < 0) throw new HttpError(400, 'Enter a valid price');
-  if (duration <= 0) throw new HttpError(400, 'Duration must be positive');
+  if (price === null || price < 0 || price > MAX_MONEY) throw new HttpError(400, 'Enter a valid price');
+  if (!(duration > 0 && duration <= 7 * 24 * 60)) throw new HttpError(400, 'Duration must be between 1 minute and 7 days');
   return { name, price, duration, description: str(body.description, 1000) };
 }
 
@@ -288,7 +317,7 @@ app.put('/api/my/services/:id', auth('business'), h(async (req, res) => {
   const s = readService(req.body);
   const { rowCount } = await query(
     `UPDATE services SET name=$1, description=$2, price=$3, duration_minutes=$4 WHERE id=$5 AND business_id=$6`,
-    [s.name, s.description, s.price, s.duration, num(req.params.id), biz.id]
+    [s.name, s.description, s.price, s.duration, intId(req.params.id), biz.id]
   );
   if (!rowCount) throw new HttpError(404, 'Service not found');
   res.json({ ok: true });
@@ -296,7 +325,7 @@ app.put('/api/my/services/:id', auth('business'), h(async (req, res) => {
 
 app.delete('/api/my/services/:id', auth('business'), h(async (req, res) => {
   const biz = await businessForOwner(req.user.id);
-  const { rowCount } = await query('DELETE FROM services WHERE id=$1 AND business_id=$2', [num(req.params.id), biz.id]);
+  const { rowCount } = await query('DELETE FROM services WHERE id=$1 AND business_id=$2', [intId(req.params.id), biz.id]);
   if (!rowCount) throw new HttpError(404, 'Service not found');
   res.json({ ok: true });
 }));
@@ -319,7 +348,7 @@ app.get('/api/my/business/bookings', auth('business'), h(async (req, res) => {
 // ---------- customer bookings ----------
 
 app.post('/api/bookings', auth('customer'), h(async (req, res) => {
-  const serviceId = num(req.body.service_id);
+  const serviceId = intId(req.body.service_id);
   const scheduled = new Date(req.body.scheduled_at);
   const address = str(req.body.address, 200);
   const notes = str(req.body.notes, 1000);
@@ -365,7 +394,7 @@ const TRANSITIONS = {
 };
 
 app.patch('/api/bookings/:id/status', auth(), h(async (req, res) => {
-  const id = num(req.params.id);
+  const id = intId(req.params.id);
   const next = str(req.body.status, 20);
   const { rows } = await query(
     `SELECT bk.*, b.owner_id FROM bookings bk JOIN businesses b ON b.id = bk.business_id WHERE bk.id = $1`,
@@ -380,12 +409,14 @@ app.patch('/api/bookings/:id/status', auth(), h(async (req, res) => {
   if (!allowed.includes(next)) {
     throw new HttpError(400, `Can't change a ${booking.status} booking to ${next || 'that status'}`);
   }
-  await query('UPDATE bookings SET status = $1 WHERE id = $2', [next, id]);
+  // Only move from the status we checked, so two simultaneous changes can't skip a step.
+  const { rowCount } = await query('UPDATE bookings SET status = $1 WHERE id = $2 AND status = $3', [next, id, booking.status]);
+  if (!rowCount) throw new HttpError(409, 'This booking was just changed by someone else. Refresh and try again.');
   res.json({ ok: true, status: next });
 }));
 
 app.post('/api/bookings/:id/review', auth('customer'), h(async (req, res) => {
-  const id = num(req.params.id);
+  const id = intId(req.params.id);
   const rating = Math.round(num(req.body.rating) || 0);
   if (rating < 1 || rating > 5) throw new HttpError(400, 'Rating must be 1 to 5 stars');
   const { rows } = await query('SELECT * FROM bookings WHERE id = $1 AND customer_id = $2', [id, req.user.id]);
@@ -414,6 +445,8 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'in
 app.use((err, req, res, _next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large' });
+  if (err.expose && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });
 });

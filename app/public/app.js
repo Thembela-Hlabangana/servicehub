@@ -92,7 +92,9 @@ async function submitting(form, fn) {
 function modal(html, onMount) {
   $modalRoot.innerHTML = `<div class="modal-back"><div class="modal">${html}</div></div>`;
   const back = $modalRoot.firstElementChild;
-  const close = () => { $modalRoot.innerHTML = ''; };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { $modalRoot.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  document.addEventListener('keydown', onKey);
   back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) close(); });
   onMount?.(back.querySelector('.modal'), close);
   return close;
@@ -320,7 +322,9 @@ async function pageBusiness(id) {
 function openBookingModal(biz, service) {
   const tomorrow = new Date(Date.now() + 86400000);
   tomorrow.setHours(9, 0, 0, 0);
-  const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const toLocalInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const local = toLocalInput(tomorrow);
+  const min = toLocalInput(new Date());
   modal(`
     <div class="modal-head">
       <div><h2 style="margin-bottom:2px">${esc(service.name)}</h2>
@@ -328,7 +332,7 @@ function openBookingModal(biz, service) {
       <button class="btn btn-ghost btn-sm" data-close>✕</button>
     </div>
     <form id="bookForm" style="margin-top:18px">
-      <div class="field"><label>Date & time</label><input type="datetime-local" name="scheduled_at" value="${local}" required /></div>
+      <div class="field"><label>Date & time</label><input type="datetime-local" name="scheduled_at" value="${local}" min="${min}" required /></div>
       <div class="field"><label>Service address</label><input name="address" placeholder="Where should they come?" required /></div>
       <div class="field"><label>Notes for the pro (optional)</label><textarea name="notes" placeholder="Describe the job, access instructions…"></textarea></div>
       <button class="btn btn-accent btn-block" type="submit">Request booking · ${money(service.price)}</button>
@@ -408,8 +412,8 @@ async function pageSignup(params) {
               <div class="field"><label>City</label><input name="city" required /></div>
             </div>
             <div class="row">
-              <div class="field"><label>Hourly rate ($)</label><input type="number" min="0" step="1" name="hourly_rate" /></div>
-              <div class="field"><label>Years of experience</label><input type="number" min="0" name="years_experience" /></div>
+              <div class="field"><label>Hourly rate ($)</label><input type="number" min="0" step="0.01" name="hourly_rate" /></div>
+              <div class="field"><label>Years of experience</label><input type="number" min="0" max="100" step="1" name="years_experience" /></div>
             </div>
             <div class="field"><label>Describe your business</label><textarea name="description" placeholder="What do you specialise in?"></textarea></div>
           ` : ''}
@@ -580,8 +584,8 @@ async function pageDashboard(params) {
           <div class="field"><label>Phone</label><input name="phone" value="${esc(biz.phone)}" /></div>
         </div>
         <div class="row">
-          <div class="field"><label>Hourly rate ($)</label><input type="number" min="0" name="hourly_rate" value="${biz.hourly_rate ?? ''}" /></div>
-          <div class="field"><label>Years of experience</label><input type="number" min="0" name="years_experience" value="${biz.years_experience ?? ''}" /></div>
+          <div class="field"><label>Hourly rate ($)</label><input type="number" min="0" step="0.01" name="hourly_rate" value="${biz.hourly_rate ?? ''}" /></div>
+          <div class="field"><label>Years of experience</label><input type="number" min="0" max="100" step="1" name="years_experience" value="${biz.years_experience ?? ''}" /></div>
         </div>
         <div class="field"><label>Description</label><textarea name="description">${esc(biz.description)}</textarea></div>
         <button class="btn btn-dark" type="submit">Save profile</button>
@@ -671,7 +675,10 @@ function requireRole(role) {
 
 // ---------- router ----------
 
+let routeSeq = 0;
+
 async function router() {
+  const seq = ++routeSeq;
   const raw = location.hash.slice(1) || '/';
   const [path, qs] = raw.split('?');
   const params = new URLSearchParams(qs || '');
@@ -687,6 +694,7 @@ async function router() {
     else if (path === '/dashboard') await pageDashboard(params);
     else $app.innerHTML = `<div class="container empty"><div class="big">🤷</div><p>Page not found.</p><a class="btn" href="#/">Go home</a></div>`;
   } catch (err) {
+    if (seq !== routeSeq) return; // the user has already moved on to another page
     $app.innerHTML = `<div class="container empty"><div class="big">⚠️</div><p>${esc(err.message)}</p><a class="btn" href="#/">Go home</a></div>`;
   }
 }
